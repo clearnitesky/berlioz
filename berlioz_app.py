@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Folio desktop app: see and rearrange the book, track progress, build the PDF.
+"""Berlioz desktop app: see and rearrange the book, track progress, build the PDF.
 
-    folio-app [BOOK FOLDER]
+    berlioz-app [BOOK FOLDER]
 
 Your text and music are still written in your own editor. Every change made
 here is saved to book.toml straight away.
@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
     QToolButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-import folio_core as core
+import berlioz_core as core
 
 ITEM_ROLE = Qt.UserRole + 1
 THUMB = QSize(42, 59)  # A4 proportions
@@ -60,7 +60,7 @@ class BuildThread(QThread):
         try:
             res = core.build(self.root, force_music=self.force, progress=self.line.emit)
             self.done.emit(res, "")
-        except core.FolioError as e:
+        except core.BerliozError as e:
             self.done.emit(None, str(e))
         except Exception:  # show it in the log rather than crash the app
             self.done.emit(None, traceback.format_exc())
@@ -232,7 +232,7 @@ class DetailsPanel(QStackedWidget):
         self.contents_form = QWidget()
         f = QFormLayout(self.contents_form)
         self.t_title = QLineEdit()
-        hint = QLabel("Folio makes this page from the chapter titles and the == "
+        hint = QLabel("Berlioz makes this page from the chapter titles and the == "
                       "headings on your pages.")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: gray")
@@ -424,7 +424,7 @@ class BookDetailsDialog(QDialog):
         try:
             self.cover.setText(str(p.relative_to(self.book.root)))
         except ValueError:
-            QMessageBox.information(self, "Folio", "Put the picture in the book's images "
+            QMessageBox.information(self, "Berlioz", "Put the picture in the book's images "
                                     "folder first, so the book keeps working if you move it.")
 
     def apply(self):
@@ -445,7 +445,7 @@ class BookDetailsDialog(QDialog):
 class MainWindow(QMainWindow):
     def __init__(self, start: Path | None):
         super().__init__()
-        self.settings = QSettings("folio", "folio")
+        self.settings = QSettings("berlioz", "berlioz")
         self.book: core.Book | None = None
         self.build_thread: BuildThread | None = None
         self._own_write = 0.0
@@ -620,7 +620,7 @@ class MainWindow(QMainWindow):
         welcome = QWidget()
         v = QVBoxLayout(welcome)
         v.addStretch()
-        t = QLabel("Folio")
+        t = QLabel("Berlioz")
         f = QFont()
         f.setPointSize(28)
         t.setFont(f)
@@ -666,9 +666,9 @@ class MainWindow(QMainWindow):
         try:
             root = core.find_root(path)
             book = core.load_book(root)
-        except core.FolioError as e:
+        except core.BerliozError as e:
             if not quiet:
-                QMessageBox.warning(self, "Folio", str(e))
+                QMessageBox.warning(self, "Berlioz", str(e))
             return
         self.save_now()
         if self.book is not None:
@@ -676,7 +676,7 @@ class MainWindow(QMainWindow):
         self.book = book
         self.settings.setValue("last_book", str(root))
         self.watcher.addPath(str(root / core.MANIFEST))
-        self.setWindowTitle(f"{book.title} — Folio")
+        self.setWindowTitle(f"{book.title} — Berlioz")
         self.log.clear()
         self.preview.load(core.preview_pages(root))
         self.fill_tree()
@@ -703,8 +703,8 @@ class MainWindow(QMainWindow):
         dest = Path(parent) / core.slugify(title)
         try:
             core.new_book(dest, title.strip())
-        except core.FolioError as e:
-            QMessageBox.warning(self, "Folio", str(e))
+        except core.BerliozError as e:
+            QMessageBox.warning(self, "Berlioz", str(e))
             return
         self.open_book(dest)
         self.statusBar().showMessage(f"New book in {dest}. It starts with sample pages "
@@ -721,7 +721,7 @@ class MainWindow(QMainWindow):
             return
         self.save_timer.stop()
         self.reload(keep_selection=True)
-        self.statusBar().showMessage("book.toml was changed outside Folio: reloaded.", 6000)
+        self.statusBar().showMessage("book.toml was changed outside Berlioz: reloaded.", 6000)
 
     def reload(self, keep_selection: bool = True):
         if self.book is None:
@@ -729,13 +729,13 @@ class MainWindow(QMainWindow):
         key = self._current_key() if keep_selection else None
         try:
             self.book = core.load_book(self.book.root)
-        except core.FolioError as e:
-            QMessageBox.warning(self, "Folio", f"Couldn't reload: {e}")
+        except core.BerliozError as e:
+            QMessageBox.warning(self, "Berlioz", f"Couldn't reload: {e}")
             return
         self.fill_tree(select_key=key)
         self.fill_checklist()
         self.refresh_where()
-        self.setWindowTitle(f"{self.book.title} — Folio")
+        self.setWindowTitle(f"{self.book.title} — Berlioz")
         self._update_enabled()
 
     # ---- the outline -----------------------------------------------------
@@ -968,7 +968,7 @@ class MainWindow(QMainWindow):
         try:
             ly = core.new_exercise(self.book.root, item.file, folder, title.strip())
         except OSError as e:
-            QMessageBox.warning(self, "Folio", f"Couldn't make the exercise: {e}")
+            QMessageBox.warning(self, "Berlioz", f"Couldn't make the exercise: {e}")
             return
         self.details.refresh_music()
         self.open_in_editor(ly)
@@ -1120,7 +1120,7 @@ class MainWindow(QMainWindow):
     def open_in_editor(self, rel: str):
         path = self.book.root / rel
         if not path.exists():
-            QMessageBox.warning(self, "Folio", f"{rel} doesn't exist.")
+            QMessageBox.warning(self, "Berlioz", f"{rel} doesn't exist.")
             return
         cmd = self.settings.value("editor", "")
         if cmd:
@@ -1129,7 +1129,7 @@ class MainWindow(QMainWindow):
                                  start_new_session=True)
                 return
             except OSError as e:
-                QMessageBox.warning(self, "Folio", f"Couldn't start “{cmd}”: {e}\n\n"
+                QMessageBox.warning(self, "Berlioz", f"Couldn't start “{cmd}”: {e}\n\n"
                                     "Opening it with the system's default app instead.")
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
@@ -1160,7 +1160,7 @@ class MainWindow(QMainWindow):
         if dlg.exec() == QDialog.Accepted:
             dlg.apply()
             self.save_now()
-            self.setWindowTitle(f"{self.book.title} — Folio")
+            self.setWindowTitle(f"{self.book.title} — Berlioz")
 
     # ---- saving ----------------------------------------------------------
 
@@ -1175,7 +1175,7 @@ class MainWindow(QMainWindow):
             core.save_book(self.book)
             self._own_write = os.stat(self.book.root / core.MANIFEST).st_mtime
         except Exception as e:
-            QMessageBox.critical(self, "Folio", f"Couldn't save book.toml: {e}")
+            QMessageBox.critical(self, "Berlioz", f"Couldn't save book.toml: {e}")
 
     # ---- building --------------------------------------------------------
 
@@ -1243,8 +1243,8 @@ class MainWindow(QMainWindow):
 
 def main():
     app = QApplication(sys.argv)
-    app.setApplicationName("Folio")
-    app.setOrganizationName("folio")
+    app.setApplicationName("Berlioz")
+    app.setOrganizationName("berlioz")
     start = Path(sys.argv[1]) if len(sys.argv) > 1 else None
     win = MainWindow(start)
     win.show()

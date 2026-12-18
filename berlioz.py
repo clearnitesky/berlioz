@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Folio: organise and build music books written in Typst and LilyPond.
+"""Berlioz: organise and build music books written in Typst and LilyPond.
 
-  folio new FOLDER [--title "My Book"]   start a book from the template
-  folio build [--open] [--force]         engrave changed music, then make the PDF
-  folio status                           where was I? outline, checklist, notes
-  folio note "text"                      add a dated line to notes.md
+  berlioz new FOLDER [--title "My Book"]   start a book from the template
+  berlioz build [--open] [--force]         engrave changed music, then make the PDF
+  berlioz status                           where was I? outline, checklist, notes
+  berlioz note "text"                      add a dated line to notes.md
 
 Run the commands inside the book folder (or any folder below it).
 """
@@ -17,7 +17,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-import folio_core as core
+import berlioz_core as core
 
 
 def _say(msg: str) -> None:
@@ -27,7 +27,7 @@ def _say(msg: str) -> None:
 def cmd_new(args) -> int:
     dest = core.new_book(Path(args.folder), args.title)
     _say(f"New book in {dest}.")
-    _say(f"Next: cd {dest} && folio build --open")
+    _say(f"Next: cd {dest} && berlioz build --open")
     return 0
 
 
@@ -41,7 +41,7 @@ def cmd_build(args) -> int:
         _say(line)
 
     if not res.ok:
-        _say("\nBuild failed. Fix the problem above and run `folio build` again.")
+        _say("\nBuild failed. Fix the problem above and run `berlioz build` again.")
         return 1
     _say(f"PDF ready: {res.pdf.relative_to(root)}")
     if args.open:
@@ -114,7 +114,7 @@ def cmd_note(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(prog="folio", description=__doc__,
+    ap = argparse.ArgumentParser(prog="berlioz", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
@@ -140,8 +140,8 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     try:
         return args.func(args)
-    except core.FolioError as e:
-        print(f"folio: {e}", file=sys.stderr)
+    except core.BerliozError as e:
+        print(f"berlioz: {e}", file=sys.stderr)
         return 1
 
 

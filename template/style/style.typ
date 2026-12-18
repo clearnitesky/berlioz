@@ -15,7 +15,7 @@
 
 // ---- The book as a whole ---------------------------------------------------
 
-#let in-main = state("folio-in-main", false)
+#let in-main = state("berlioz-in-main", false)
 
 #let running-header() = context {
   let here-page = here().page()
@@ -43,7 +43,7 @@
     margin: (x: (210mm - text-width) / 2, top: 24mm, bottom: 24mm),
     header: running-header(),
     footer: page-number(),
-    numbering: "i",  // front pages; Folio switches to 1, 2, 3 at the first chapter
+    numbering: "i",  // front pages; Berlioz switches to 1, 2, 3 at the first chapter
   )
   set text(font: body-font, size: 11pt, lang: "en")
   set par(justify: true, leading: 0.7em, spacing: 1.1em)
@@ -60,7 +60,7 @@
   body
 }
 
-// ---- Structure (Folio puts these in for you from book.toml) ---------------
+// ---- Structure (Berlioz puts these in for you from book.toml) ---------------
 
 #let start-main-matter() = {
   pagebreak(weak: true)
