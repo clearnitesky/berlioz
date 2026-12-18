@@ -1,0 +1,67 @@
+# Folio
+
+Organise and build music books written in **Typst** (text and layout) and
+**LilyPond** (music). You write in your own editor; Folio keeps the plan,
+engraves the music and makes the PDF.
+
+## The app
+
+`folio-app` (or Folio in your applications menu) opens the last book you used.
+
+- **Left:** the book's outline with page thumbnails. Drag to reorder (or
+  Alt+↑/↓); pages can go into chapters, chapters stay at the top level.
+  Double-click a page to open it in your editor.
+- **Middle:** title, status and notes for the selected page or chapter, the
+  music it uses, and **New exercise…**, which makes a LilyPond file and adds
+  it to the end of the page.
+- **Right:** *Pages* (the last build, scrolled to the selected item),
+  *Where was I?* (notes, changes since the last build, problems, what isn't
+  done), *Checklist*, and *Build log*.
+- **Build PDF** (Ctrl+B) runs in the background. Edit → Choose editor sets the
+  program files open in (e.g. `code` or `kate`).
+
+Every change is saved to `book.toml` at once. If you edit `book.toml` by hand
+while the app is open, it reloads. The app rewrites that file, so comments
+below the header aren't kept.
+
+Needs PySide6 (Qt 6); on Debian it's the `python3-pyside6.*` packages.
+
+## Commands
+
+```
+folio new FOLDER [--title "My Book"]   start a book from the template
+folio build [--open] [--force]         engrave changed music, then make the PDF
+folio status                           where was I? outline, checklist, problems, notes
+folio note "text"                      add a dated line to notes.md
+```
+
+Run them inside the book folder. Needs `lilypond` (2.24+) and `typst` (0.14+).
+
+## A book folder
+
+```
+book.toml          the plan: page order, chapters, status, notes, checklist
+notes.md           session notes (folio note "…")
+style/style.typ    house style for text: fonts, margins, headings, helpers
+style/house.ily    house style for music: staff size, line width, font
+pages/             your Typst pages, one file per page or section
+music/             your LilyPond files, one per example or exercise
+images/            pictures
+build/             everything Folio makes (safe to delete)
+```
+
+- **Reorder** by moving `[[item]]` blocks in `book.toml`. Chapters, page
+  numbers and the contents page follow.
+- **Music on a page:** `#music("long-tones/ex1")` uses `music/long-tones/ex1.ly`.
+  `#exercise("Title", "long-tones/ex1")[instructions]` adds a numbered title
+  and instructions. Each line of music is a separate image, so long exercises
+  can carry on onto the next page.
+- **Tips:** `#tip[…]` or `#tip(title: "Breathing")[…]`.
+- **Same look in a new book:** copy `style/` across.
+- `text-width` in `style.typ` and `line-width` in `house.ily` must match.
+
+## How it works
+
+Folio compiles each `.ly` file with LilyPond, one PDF per line of music
+(`build/music/`), and only recompiles files that changed. It then writes
+`build/main.typ` from `book.toml` and runs `typst compile`.

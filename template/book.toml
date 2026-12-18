@@ -1,0 +1,74 @@
+# The book's plan. Folio builds the pages in the order listed here.
+# Move an [[item]] block (or a [[item.page]] inside a chapter) to reorder.
+#
+# status: idea, draft, written, proofed, done
+# notes:  anything you want to remember about that part
+
+[book]
+title = "Daily Routines for Trumpet"
+subtitle = "Long tones, lip slurs and flexibility"
+author = "Your Name"
+# cover-image = "images/cover.jpg"   # optional picture for the cover
+
+[[item]]
+kind = "page"
+file = "pages/cover.typ"
+title = "Cover"
+status = "draft"
+
+[[item]]
+kind = "page"
+file = "pages/welcome.typ"
+title = "How to use this book"
+status = "idea"
+
+[[item]]
+kind = "contents"
+title = "Contents"
+
+[[item]]
+kind = "chapter"
+title = "Long Tones"
+status = "draft"
+notes = "Add a page about breathing before the exercises?"
+
+  [[item.page]]
+  file = "pages/long-tones/intro.typ"
+  title = "Why long tones"
+  status = "written"
+
+  [[item.page]]
+  file = "pages/long-tones/exercises.typ"
+  title = "Exercises 1–2"
+  status = "draft"
+
+[[item]]
+kind = "chapter"
+title = "Lip Slurs"
+status = "idea"
+
+  [[item.page]]
+  file = "pages/lip-slurs/exercises.typ"
+  title = "Exercises"
+  status = "idea"
+
+# Things to do before publishing. Change false to true when done.
+[[checklist]]
+task = "Write all chapter introductions"
+done = false
+
+[[checklist]]
+task = "Proofread the text"
+done = false
+
+[[checklist]]
+task = "Check the music for wrong notes"
+done = false
+
+[[checklist]]
+task = "Check that no exercise breaks badly across a page"
+done = false
+
+[[checklist]]
+task = "Final cover design"
+done = false
