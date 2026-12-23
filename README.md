@@ -1,9 +1,8 @@
 # Berlioz
 
 Organise and build music books written in **Typst** (text and layout) and
-**LilyPond** (music). You write text in your own editor and
-music in Satie, which comes with it; Berlioz keeps the plan, engraves the music
-and makes the PDF.
+**LilyPond** (music). You write both in Satie, the editor that comes with
+it; Berlioz keeps the plan, engraves the music and makes the PDF.
 
 ## The app
 
@@ -11,15 +10,15 @@ and makes the PDF.
 
 - **Left:** the book's outline with page thumbnails. Drag to reorder (or
   Alt+↑/↓); pages can go into chapters, chapters stay at the top level.
-  Double-click a page to open it in your editor.
+  Double-click a page to open it in Satie.
 - **Middle:** title, status and notes for the selected page or chapter, the
   music it uses, and **New exercise…**, which makes a LilyPond file and adds
   it to the end of the page.
 - **Right:** *Pages* (the last build, scrolled to the selected item),
   *Where was I?* (notes, changes since the last build, problems, what isn't
   done), *Checklist*, and *Build log*.
-- **Build PDF** (Ctrl+B) runs in the background. Edit → Choose editor sets the
-  program files open in (e.g. `code` or `kate`).
+- **Build PDF** (Ctrl+B) runs in the background. Edit → Choose editor for other files
+  sets what opens files such as `notes.md` (e.g. `code` or `kate`).
 
 Every change is saved to `book.toml` at once. If you edit `book.toml` by hand
 while the app is open, it reloads. The app rewrites that file, so comments
@@ -27,16 +26,19 @@ below the header aren't kept.
 
 Needs PySide6 (Qt 6); on Debian it's the `python3-pyside6.*` packages.
 
-## Satie: writing the music
+## Satie: writing the music and the pages
 
-`satie FILE.ly` (or Satie in your applications menu) is a LilyPond editor with
-the sheet music beside it. Berlioz opens `.ly` and `.ily` files in it.
+`satie FILE` (or Satie in your applications menu) edits LilyPond and Typst
+files with a preview beside them. Berlioz opens `.typ`, `.ly` and `.ily` files
+in it.
 
-- **Preview** (Ctrl+Return or F5) saves the file and rebuilds the music, with
-  the book's house style and the same line breaks as in the book.
+- **Preview** (Ctrl+Return or F5) saves the file and rebuilds the preview: the
+  sheet music, with the book's house style and line breaks, or the finished
+  page with its music. Page numbers and running headers are left out, as they
+  depend on the rest of the book.
 - Errors and warnings are listed underneath; click one to go to its line.
-- **Play mode** (F11) shows only the music, full screen. Esc comes back.
-- An `.ily` file such as `house.ily` is shown through the exercise you
+- **Play mode** (F11) shows only the preview, full screen. Esc comes back.
+- `house.ily` and `style.typ` are shown through the exercise or page you
   previewed last, so you can see what a style change does.
 
 Previews don't touch the book's `build/` folder.

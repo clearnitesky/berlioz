@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Satie: write LilyPond exercises with the sheet music beside them.
+"""Satie: write a book's music and pages with a preview beside them.
 
-    satie [FILE.ly]
+    satie [FILE.ly | FILE.typ]
 
-Preview (Ctrl+Return or F5) saves the file and rebuilds the music. The house
-style comes from the book the file belongs to: the nearest folder above it
-with a book.toml. F11 shows only the music, for playing from.
+Preview (Ctrl+Return or F5) saves the file and rebuilds the preview: sheet
+music for LilyPond files, the finished page for Typst files. The house style
+comes from the book the file belongs to: the nearest folder above it with a
+book.toml. F11 shows only the preview, for playing from.
 
 The editing area, find bar and dark mode are taken from Edith.
 """
@@ -18,7 +19,7 @@ import shutil
 import sys
 import tempfile
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -26,7 +27,7 @@ from PySide6.QtCore import (
     Qt, QTimer, Signal,
 )
 from PySide6.QtGui import (
-    QAction, QColor, QFontDatabase, QIcon, QImage, QKeySequence, QPainter,
+    QAction, QColor, QFont, QFontDatabase, QIcon, QImage, QKeySequence, QPainter,
     QPalette, QShortcut, QSyntaxHighlighter, QTextCharFormat, QTextCursor, QTextDocument,
 )
 from PySide6.QtWidgets import (
@@ -39,7 +40,9 @@ import berlioz_core as core
 
 APP_NAME = "Satie"
 DPI = 300               # sharp enough for a full-screen page
-FILE_FILTER = "LilyPond files (*.ly *.ily);;All files (*)"
+PAGE_PPI = 200
+FILE_FILTER = ("Music and pages (*.ly *.ily *.typ);;LilyPond files (*.ly *.ily);;"
+               "Typst files (*.typ);;All files (*)")
 
 
 # ---------------------------------------------------------------------------
@@ -56,6 +59,25 @@ LILYPOND = re.compile(
    |(?P<number>\b\d+\.*)
     """, re.X)
 
+TYPST = re.compile(
+    r"""
+    (?P<open>/\*)
+   |(?P<comment>(?<!:)//.*)
+   |(?P<code>`[^`\n]*`)
+   |(?P<heading>^[ \t]*=+[ \t].*)
+   |(?P<math>\$[^$\n]*\$)
+   |(?P<link>https?://[^\s)\]>]+|<[A-Za-z][\w:.-]*>|@[A-Za-z][\w:.-]*)
+   |(?P<keyword>\#(?:let|set|show|import|include|if|else|for|while|return|break|continue|context)\b)
+   |(?P<builtin>\#[A-Za-z_][\w-]*(?:\.[A-Za-z_][\w-]*)*)
+   |(?P<string>(?:(?<=[(:,=\[{])|(?<=[(:,=\[{][ ])|(?<=import[ ])|(?<=include[ ]))"(?:[^"\\]|\\.)*"?)
+   |(?P<number>\b\d+(?:\.\d+)?(?:pt|mm|cm|in|em|fr|deg|rad)\b|\b\d+(?:\.\d+)?%)
+   |(?P<marker>^[ \t]*(?:[-+]|\d+\.|/)(?=[ \t]))
+   |(?P<bold>\*[^*\n]+\*)
+   |(?P<italic>(?<!\w)_[^_\n]+_(?!\w))
+    """, re.X)
+
+LANGUAGES = {"lilypond": (LILYPOND, "%}"), "typst": (TYPST, "*/")}
+
 COLOURS = {                 # name: (dark, light)
     "keyword": ("#cc99cd", "#8250df"),
     "string":  ("#a5d68a", "#1a7f37"),
@@ -63,7 +85,19 @@ COLOURS = {                 # name: (dark, light)
     "number":  ("#f0a868", "#b35900"),
     "special": ("#e06c75", "#cf222e"),
     "note":    ("#61afef", "#0969da"),
+    "builtin": ("#7ec8e3", "#0550ae"),
+    "heading": ("#e6c07b", "#953800"),
+    "bold":    (None, None),
+    "italic":  (None, None),
+    "code":    ("#a5d68a", "#1a7f37"),
+    "link":    ("#56b6c2", "#0a7c8a"),
+    "marker":  ("#e06c75", "#cf222e"),
+    "math":    ("#61afef", "#0969da"),
 }
+
+
+def is_typst(path: Path | None) -> bool:
+    return path is not None and path.suffix.lower() == ".typ"
 
 
 def is_dark():
@@ -71,17 +105,21 @@ def is_dark():
 
 
 class Highlighter(QSyntaxHighlighter):
-    def __init__(self, document, dark):
+    def __init__(self, document, language, dark):
         super().__init__(document)
+        self.rx, self.closer = LANGUAGES[language]
         self.fmts = {}
         for name, (d, l) in COLOURS.items():
             f = QTextCharFormat()
-            f.setForeground(QColor(d if dark else l))
-            f.setFontItalic(name == "comment")
+            if d:
+                f.setForeground(QColor(d if dark else l))
+            f.setFontItalic(name in ("comment", "italic"))
+            if name in ("heading", "bold"):
+                f.setFontWeight(QFont.Weight.Bold)
             self.fmts[name] = f
 
     def _block_comment(self, text, start, search_from):
-        end = text.find("%}", search_from)
+        end = text.find(self.closer, search_from)
         self.setCurrentBlockState(1 if end < 0 else 0)
         stop = len(text) if end < 0 else end + 2
         self.setFormat(start, stop - start, self.fmts["comment"])
@@ -90,7 +128,7 @@ class Highlighter(QSyntaxHighlighter):
     def highlightBlock(self, text):
         self.setCurrentBlockState(0)
         pos = self._block_comment(text, 0, 0) if self.previousBlockState() == 1 else 0
-        while m := LILYPOND.search(text, pos):
+        while m := self.rx.search(text, pos):
             if m.lastgroup == "open":
                 pos = self._block_comment(text, m.start(), m.end())
             else:
@@ -304,7 +342,7 @@ class FindBar(QWidget):
 
 
 # ---------------------------------------------------------------------------
-# What LilyPond said
+# What LilyPond and Typst said
 # ---------------------------------------------------------------------------
 @dataclass
 class Message:
@@ -335,13 +373,15 @@ def parse_log(log: str, cwd: Path) -> list[Message]:
         text = m["text"]
         if "no \\version statement" in text:
             continue
+        text = re.sub(r" \(searched at .*\)$", "", text)
         msg = Message(text, "error" in m["kind"])
         if m["file"]:
             msg.file = cwd / m["file"]
             msg.line, msg.col = int(m["line"]), int(m["col"] or 0)
             # LilyPond prints the code split in two at the problem
-            code = " ".join(" ".join(lines[i + 1:i + 3]).split())
-            msg.code = code if msg.col and not code.startswith("(search path") else ""
+            if not is_typst(msg.file) and msg.col:
+                code = " ".join(" ".join(lines[i + 1:i + 3]).split())
+                msg.code = "" if code.startswith("(search path") else code
         out.append(msg)
     if len(out) > 1:        # only says that the errors above happened
         out = [m for m in out if not m.text.startswith("failed files")]
@@ -360,6 +400,25 @@ class Result:
     seconds: float
 
 
+@dataclass
+class Step:
+    program: str
+    args: list[str]
+    cwd: Path
+    needs: Path | None = None       # a file it must leave for the next step to work
+    engraves: tuple | None = None   # (music file, key), to remember once it's done
+
+
+@dataclass
+class Job:
+    source: Path
+    folder: Path                    # where the images end up
+    steps: list[Step] = field(default_factory=list)
+    messages: list[Message] = field(default_factory=list)
+    ok: bool = True
+    began: float = field(default_factory=time.monotonic)
+
+
 def book_root(path: Path) -> Path | None:
     try:
         return core.find_root(path.parent)
@@ -367,24 +426,32 @@ def book_root(path: Path) -> Path | None:
         return None
 
 
-def lilypond_args(source: Path, root: Path | None, out: Path) -> list[str]:
-    """Berlioz's own settings, but only PNGs and at a higher resolution."""
+def lilypond_args(source: Path, root: Path | None, out: Path, formats: str) -> list[str]:
+    """Berlioz's own settings, but only the formats we need."""
     skip = ("-dseparate-page-formats", "-dresolution")
     args = [f for f in core.LILY_FLAGS if not f.startswith(skip)]
-    args += ["-dseparate-page-formats=png", f"-dresolution={DPI}"]
+    args += [f"-dseparate-page-formats={formats}", f"-dresolution={DPI}"]
     if root:
         args += ["-I", str(root / core.STYLE_DIR)]
     return [*args, "-I", str(source.parent), "-o", str(out), str(source)]
 
 
+def typst_args(main: Path, root: Path, folder: Path) -> list[str]:
+    return ["compile", "--root", str(root), "--ppi", str(PAGE_PPI),
+            "--diagnostic-format", "short", str(main), str(folder / "page-{p}.png")]
+
+
 class Builder(QWidget):
-    """Runs LilyPond on one file at a time; a new build replaces a running one."""
+    """Builds one file at a time; a new build replaces a running one."""
     done = Signal(object)           # Result
 
     def __init__(self, parent):
         super().__init__(parent)
         self.hide()
         self.tmp = Path(tempfile.mkdtemp(prefix="satie-"))
+        self.mirror = self.tmp / "book"
+        self.root = None            # the book
+        self.engraved: dict[str, str] = {}      # music in the mirror: name -> key
         self.proc = None
         self.count = 0
 
@@ -393,40 +460,118 @@ class Builder(QWidget):
         self.count += 1
         folder = self.tmp / str(self.count)
         folder.mkdir()
-        cwd = root or source.parent
+        job = Job(source, folder)
+        self.root = root
+        try:
+            if not is_typst(source):
+                job.steps = [Step("lilypond", lilypond_args(source, root, folder / "music", "png"),
+                                  root or source.parent)]
+            elif root:
+                self._plan_page(job, root)
+            else:
+                job.steps = [Step("typst", typst_args(source, source.parent, folder),
+                                  source.parent)]
+        except (core.BerliozError, OSError, ValueError) as err:
+            job.messages.append(Message(str(err), True))
+        if any(m.error for m in job.messages):
+            job.ok, job.steps = False, []
+        self._next(job)
+
+    def _plan_page(self, job: Job, root: Path):
+        """A page needs its music engraved first. That goes in a stand-in for
+        the book folder, linked to the real files but with its own build/, so
+        Berlioz's build/ is only read."""
+        page = str(job.source.relative_to(root))
+        book = core.load_book(root)
+        self.mirror.mkdir(exist_ok=True)
+        for old in self.mirror.iterdir():
+            if old.is_symlink():
+                old.unlink()
+        for f in root.iterdir():
+            if f.name != core.BUILD and not f.name.startswith("."):
+                (self.mirror / f.name).symlink_to(f)
+        build = self.mirror / core.BUILD
+        build.mkdir(exist_ok=True)
+        lines = job.source.read_text(encoding="utf-8").splitlines()
+        shared = core._shared_includes(root)
+        version = core._version(core._tool("lilypond"))
+        for rel in core.music_on_page(root, page):
+            ly = root / rel
+            name = rel[len(core.MUSIC_SRC) + 1:-3]
+            if not ly.is_file():
+                line = next((n for n, text in enumerate(lines, 1) if f'"{name}"' in text), 1)
+                job.messages.append(Message(f"there's no {rel}", True, job.source, line, 1))
+                continue
+            key = core._music_key(ly, shared, version)
+            if self.engraved.get(rel) == key:
+                continue
+            out = build / core.MUSIC_SRC / name
+            out.parent.mkdir(parents=True, exist_ok=True)
+            count = out.parent / (out.name + "-systems.count")
+            self.engraved.pop(rel, None)
+            count.unlink(missing_ok=True)
+            if files := core.engraved(root, ly):
+                for f in files:
+                    shutil.copy(f, out.parent)
+                self.engraved[rel] = key
+            else:
+                job.steps.append(Step("lilypond", lilypond_args(ly, root, out, "pdf"),
+                                      root, count, (rel, key)))
+        main = build / "main.typ"
+        main.write_text(core.generate_page(book, page), encoding="utf-8")
+        job.steps.append(Step("typst", typst_args(main, self.mirror, job.folder), self.mirror))
+
+    def _next(self, job: Job):
+        if not job.steps:
+            self._finish(job)
+            return
+        step = job.steps.pop(0)
         proc = QProcess(self)
         env = QProcessEnvironment.systemEnvironment()
         env.insert("LC_ALL", "C.UTF-8")         # messages in English, to read them
         proc.setProcessEnvironment(env)
-        proc.setWorkingDirectory(str(cwd))
+        proc.setWorkingDirectory(str(step.cwd))
         proc.setProcessChannelMode(QProcess.MergedChannels)
-        began = time.monotonic()
 
         def finish(log, ok):
             if proc is not self.proc:
                 return
             self.proc = None
-            pngs = sorted(folder.glob("music-*.png"),
-                          key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
-            images = [im for im in (QImage(str(p)) for p in pngs) if not im.isNull()]
-            messages = parse_log(log, cwd)
-            if not ok and not any(m.error for m in messages):
-                tail = log.strip().splitlines()[-1:] or ["LilyPond stopped unexpectedly"]
-                messages.append(Message(tail[0], True))
-            shutil.rmtree(folder, ignore_errors=True)
             proc.deleteLater()
-            self.done.emit(Result(source, ok, images, messages, time.monotonic() - began))
+            messages = parse_log(log, step.cwd)
+            for m in messages:          # name the real file, not our link to it
+                if m.file and m.file.is_relative_to(self.mirror):
+                    m.file = self.root / m.file.relative_to(self.mirror)
+            if not ok and not any(m.error for m in messages):
+                tail = log.strip().splitlines()[-1:] or [f"{step.program} stopped unexpectedly"]
+                messages.append(Message(tail[0], True))
+            job.messages += messages
+            job.ok = job.ok and ok
+            if ok and step.engraves:
+                self.engraved[step.engraves[0]] = step.engraves[1]
+            if step.needs and not step.needs.exists():
+                job.steps.clear()
+            self._next(job)
 
         def failed(err):
             if err == QProcess.FailedToStart:
-                finish("error: LilyPond isn't installed, or isn't on your PATH", False)
+                name = {"lilypond": "LilyPond", "typst": "Typst"}[step.program]
+                finish(f"error: {name} isn't installed, or isn't on your PATH", False)
 
         proc.finished.connect(lambda code, status: finish(
             bytes(proc.readAll()).decode("utf-8", "replace"),
             code == 0 and status == QProcess.NormalExit))
         proc.errorOccurred.connect(failed)
         self.proc = proc
-        proc.start("lilypond", lilypond_args(source, root, folder / "music"))
+        proc.start(step.program, step.args)
+
+    def _finish(self, job: Job):
+        pngs = sorted(job.folder.glob("*-*.png"),
+                      key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
+        images = [im for im in (QImage(str(p)) for p in pngs) if not im.isNull()]
+        shutil.rmtree(job.folder, ignore_errors=True)
+        self.done.emit(Result(job.source, job.ok, images, job.messages,
+                              time.monotonic() - job.began))
 
     def stop(self):
         proc, self.proc = self.proc, None
@@ -441,27 +586,40 @@ class Builder(QWidget):
 
 
 # ---------------------------------------------------------------------------
-# The sheet music
+# The preview: lines of music, or pages
 # ---------------------------------------------------------------------------
+def desk(paged):
+    return QColor("#8c8c8c") if paged else QColor(Qt.white)
+
+
 class Sheet(QWidget):
-    """Draws the lines of music under each other, as on the book's page."""
+    """Draws lines of music under each other, or pages with space between."""
     MARGIN = 16
-    GAP = DPI / 25.4                # 1 mm, as in style.typ
 
     def __init__(self):
         super().__init__()
         self.images: list[QImage] = []
+        self.paged = False
         self.scale = 1.0
         self.cache: dict = {}
+
+    @property
+    def gap(self):                  # 1 mm between lines of music, as in style.typ
+        return 6 * PAGE_PPI / 25.4 if self.paged else DPI / 25.4
+
+    def whole(self) -> float:
+        """The height that "fit whole" fits: all the music, or one page."""
+        return (max((i.height() for i in self.images), default=1) if self.paged
+                else self.natural()[1])
 
     def natural(self) -> tuple[float, float]:
         if not self.images:
             return 1, 1
         return (max(i.width() for i in self.images),
-                sum(i.height() for i in self.images) + self.GAP * (len(self.images) - 1))
+                sum(i.height() for i in self.images) + self.gap * (len(self.images) - 1))
 
-    def set_images(self, images):
-        self.images = images
+    def set_images(self, images, paged):
+        self.images, self.paged = images, paged
         self.cache.clear()
 
     def set_scale(self, scale):
@@ -474,7 +632,7 @@ class Sheet(QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.fillRect(event.rect(), Qt.white)
+        p.fillRect(event.rect(), desk(self.paged))
         dpr = self.devicePixelRatioF()
         y = float(self.MARGIN)
         for n, im in enumerate(self.images):
@@ -486,10 +644,10 @@ class Sheet(QWidget):
                         max(1, round(w * dpr)), max(1, round(h * dpr)),
                         Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
                 p.drawImage(rect, self.cache[n, dpr])
-            y += (im.height() + self.GAP) * self.scale
+            y += (im.height() + self.gap) * self.scale
 
 
-class MusicView(QScrollArea):
+class Preview(QScrollArea):
     WIDTH, WHOLE = "width", "whole"
 
     def __init__(self):
@@ -497,14 +655,14 @@ class MusicView(QScrollArea):
         self.sheet = Sheet()
         self.setWidget(self.sheet)
         self.setAlignment(Qt.AlignHCenter | Qt.AlignTop)
-        pal = self.palette()
-        pal.setColor(QPalette.Window, Qt.white)
-        self.setPalette(pal)
         self.zoom = self.WIDTH          # or WHOLE, or a number
 
-    def show_images(self, images):
+    def show_images(self, images, paged=False):
+        pal = self.palette()
+        pal.setColor(QPalette.Window, desk(paged))
+        self.setPalette(pal)
         x, y = self.horizontalScrollBar().value(), self.verticalScrollBar().value()
-        self.sheet.set_images(images)
+        self.sheet.set_images(images, paged)
         self.refit()
         self.horizontalScrollBar().setValue(x)
         self.verticalScrollBar().setValue(y)
@@ -523,11 +681,11 @@ class MusicView(QScrollArea):
         space, m = self.maximumViewportSize(), 2 * Sheet.MARGIN
         w, h = self.sheet.natural()
         across = max(50, space.width() - m) / w
-        down = max(50, space.height() - m) / h
+        down = max(50, space.height() - m) / self.sheet.whole()
         if self.zoom == self.WHOLE:
             self.sheet.set_scale(min(across, down))
         else:
-            if across > down:           # leave room for the scroll bar
+            if h * across > space.height() - m:           # leave room for the scroll bar
                 bar = self.style().pixelMetric(QStyle.PM_ScrollBarExtent) + 4
                 across = max(50, space.width() - m - bar) / w
             self.sheet.set_scale(across)
@@ -562,6 +720,7 @@ class Window(QMainWindow):
         self.path: Path | None = None
         self.highlighter = None
         self.playing = False
+        self.typst = False              # a Typst file, not LilyPond
         self.note = ""                  # what the last build came to
 
         self.text = CodeEdit()
@@ -585,7 +744,7 @@ class Window(QMainWindow):
         self.banner = QLabel()
         self.banner.setWordWrap(True)
         self.banner.setContentsMargins(8, 4, 8, 4)
-        self.music = MusicView()
+        self.music = Preview()
         self.across = QSplitter(Qt.Horizontal)
         self.across.addWidget(self.left)
         self.across.addWidget(self._column(self.banner, self.music))
@@ -650,7 +809,8 @@ class Window(QMainWindow):
     def _build_menus(self):
         bar = self.menuBar()
         f = bar.addMenu("&File")
-        self._action(f, "&New", self.new_file, QKeySequence.New)
+        self._action(f, "&New exercise", lambda *_: self.new_file(False), QKeySequence.New)
+        self._action(f, "New &page", lambda *_: self.new_file(True), "Ctrl+Shift+N")
         self._action(f, "&Open…", self.open_file, QKeySequence.Open)
         f.addSeparator()
         save = self._action(f, "&Save", self.save, QKeySequence.Save,
@@ -684,7 +844,7 @@ class Window(QMainWindow):
         self._action(v, "Text &bigger", lambda *_: self.text.zoomIn(), "Ctrl+Shift++")
         self._action(v, "Text &smaller", lambda *_: self.text.zoomOut(), "Ctrl+Shift+-")
 
-        m = bar.addMenu("&Music")
+        m = bar.addMenu("&Preview")
         preview = self._action(m, "&Preview", self.preview, "Ctrl+Return", "Ctrl+Enter", "F5",
                                icon=QIcon.fromTheme("view-refresh"))
         play = self._action(m, "Pla&y mode", self.toggle_play, "F11",
@@ -692,10 +852,11 @@ class Window(QMainWindow):
         m.addSeparator()
         self._action(m, "Zoom &in", lambda *_: self.music.zoom_by(1.2), "Ctrl++", "Ctrl+=")
         self._action(m, "Zoom &out", lambda *_: self.music.zoom_by(1 / 1.2), "Ctrl+-")
-        fit = self._action(m, "Fit &width", lambda *_: self.music.set_zoom(MusicView.WIDTH),
+        fit = self._action(m, "Fit &width", lambda *_: self.music.set_zoom(Preview.WIDTH),
                            "Ctrl+0")
-        whole = self._action(m, "Fit w&hole exercise",
-                             lambda *_: self.music.set_zoom(MusicView.WHOLE), "Ctrl+9")
+        self.whole = whole = self._action(m, "Fit w&hole exercise",
+                                          lambda *_: self.music.set_zoom(Preview.WHOLE),
+                                          "Ctrl+9")
 
         self.tools = tb = self.addToolBar("Tools")
         tb.setMovable(False)
@@ -704,8 +865,8 @@ class Window(QMainWindow):
         tb.addActions([preview, save])
         tb.addSeparator()
         tb.addActions([fit, whole, play])
-        preview.setToolTip("Save and rebuild the music (Ctrl+Return or F5)")
-        play.setToolTip("Only the music, full screen (F11; Esc to come back)")
+        preview.setToolTip("Save and rebuild the preview (Ctrl+Return or F5)")
+        play.setToolTip("Only the preview, full screen (F11; Esc to come back)")
 
         self.esc = QShortcut(QKeySequence("Escape"), self)
         self.esc.activated.connect(self.toggle_play)
@@ -716,7 +877,14 @@ class Window(QMainWindow):
         if self.highlighter:
             self.highlighter.setDocument(None)
             self.highlighter.deleteLater()
-        self.highlighter = Highlighter(self.text.document(), is_dark())
+        self.highlighter = Highlighter(
+            self.text.document(), "typst" if self.typst else "lilypond", is_dark())
+
+    def set_language(self, typst):
+        if typst != self.typst:
+            self.typst = typst
+            self._install_highlighter()
+        self.whole.setText("Fit w&hole page" if typst else "Fit w&hole exercise")
 
     def set_dark(self, on):
         app = QApplication.instance()
@@ -765,29 +933,40 @@ class Window(QMainWindow):
         self.build()
 
     def target(self, root: Path | None) -> Path | None:
-        """The file to engrave. An .ily has no music of its own, so it's shown
-        through the exercise last previewed in the same book."""
-        if self.path.suffix.lower() != ".ily":
+        """The file to build. A style file has nothing of its own to show, so
+        it's shown through the exercise or page last previewed in the book."""
+        helper = (self.path.suffix.lower() == ".ily" or root is not None and self.typst
+                  and self.path.is_relative_to(root / core.STYLE_DIR))
+        if not helper:
             return self.path
         if root is None:
             return None
-        last = Path(self.settings.value("last_exercise", "") or "/")
+        last = Path(self.settings.value(self.last_key(), "") or "/")
         if last.is_file() and last.is_relative_to(root):
             return last
-        return next(iter(core.music_sources(root)), None)
+        if not self.typst:
+            return next(iter(core.music_sources(root)), None)
+        try:
+            pages = [root / f for f in core.load_book(root).page_files()]
+        except (core.BerliozError, OSError, ValueError):
+            return None
+        return next((p for p in pages if p.is_file()), None)
+
+    def last_key(self):
+        return "last_page" if self.typst else "last_exercise"
 
     def build(self):
         root = book_root(self.path)
         source = self.target(root)
         if source is None:
-            self.note = "This file has no music of its own, and there's no exercise to show it with."
+            self.note = "This file has nothing of its own to show, and the book has nothing to show it with."
             self._update_banner()
             return
         if root and source == self.path:
-            self.settings.setValue("last_exercise", str(source))
+            self.settings.setValue(self.last_key(), str(source))
         self.outside = root is None
-        self.builder.start(source, root)
         self.note = f"Building {source.name}…"
+        self.builder.start(source, root)
         self._update_banner()
 
     def built(self, res: Result):
@@ -797,15 +976,15 @@ class Window(QMainWindow):
         def count(n, word):
             return f"{n} {word}{'' if n == 1 else 's'}"
         if res.images:
-            self.music.show_images(res.images)
+            self.music.show_images(res.images, is_typst(res.source))
             self.note = f"{res.source.name}  ·  "
             self.note += (f"has errors ({count(errors, 'error')})" if not res.ok
                           else f"built in {res.seconds:.1f} s")
         elif res.ok:
-            self.note = f"{res.source.name} built, but there's no music in it"
+            self.note = f"{res.source.name} built, but there's nothing in it"
             self.music.show_images([])
         elif self.sheet_shown():
-            self.note = f"Couldn't build {res.source.name}: this music is out of date"
+            self.note = f"Couldn't build {res.source.name}: this preview is out of date"
         else:
             self.note = f"Couldn't build {res.source.name}"
         if warnings:
@@ -860,7 +1039,7 @@ class Window(QMainWindow):
         self.esc.setEnabled(on)
         if on:
             self.showFullScreen()
-            self.music.set_zoom(MusicView.WHOLE)
+            self.music.set_zoom(Preview.WHOLE)
             self.music.setFocus()
         else:
             maximised, zoom, _ = self.before
@@ -1032,9 +1211,13 @@ class Window(QMainWindow):
     def _start_blank(self):
         self.builder.stop()
         self.path = None
-        self.text.setPlainText(core.MUSIC_TEMPLATE)
+        self.text.setPlainText(self.template("Title"))
         self.text.document().setModified(False)
-        self._clear_preview("Press Preview to see the music.")
+        self._clear_preview("Press Preview to save this new file and see it.")
+
+    def template(self, title):
+        return (core.PAGE_TEMPLATES["Text page"].format(title=title) if self.typst
+                else core.MUSIC_TEMPLATE)
 
     def _clear_preview(self, note):
         self.music.show_images([])
@@ -1059,11 +1242,12 @@ class Window(QMainWindow):
         """Where file dialogs start: beside this file, or the last exercise."""
         if self.path:
             return str(self.path.parent)
-        last = Path(self.settings.value("last_exercise", "") or "/")
+        last = Path(self.settings.value(self.last_key(), "") or "/")
         return str(last.parent if last.is_file() else Path.cwd())
 
-    def new_file(self, *_):
+    def new_file(self, typst):
         if self.maybe_save():
+            self.set_language(typst)
             self._start_blank()
 
     def open_file(self, *_):
@@ -1084,9 +1268,10 @@ class Window(QMainWindow):
             return
         self.builder.stop()
         self.path = p
-        self.text.setPlainText(core.MUSIC_TEMPLATE if data is None else data)
+        self.set_language(is_typst(p))
+        self.text.setPlainText(self.template(p.stem) if data is None else data)
         self.text.document().setModified(data is None)
-        self._clear_preview("Press Preview to save this new file and see the music."
+        self._clear_preview("Press Preview to save this new file and see it."
                             if data is None else "")
         if data is not None:
             self.build()
@@ -1095,13 +1280,14 @@ class Window(QMainWindow):
         return self.save_as() if self.path is None else self._write(self.path)
 
     def save_as(self, *_):
-        start = os.path.join(self.folder(), self.path.name if self.path else "untitled.ly")
+        suffix = ".typ" if self.typst else ".ly"
+        start = os.path.join(self.folder(), self.path.name if self.path else "untitled" + suffix)
         name, _ = QFileDialog.getSaveFileName(self, "Save as", start, FILE_FILTER)
         if not name:
             return False
         p = Path(name)
         if not p.suffix:
-            p = p.with_suffix(".ly")
+            p = p.with_suffix(suffix)
             if p.exists() and QMessageBox.question(
                     self, APP_NAME, f"{p.name} already exists. Replace it?") != QMessageBox.Yes:
                 return False
@@ -1114,6 +1300,7 @@ class Window(QMainWindow):
             QMessageBox.warning(self, APP_NAME, f"Could not save file:\n{err}")
             return False
         self.path = p
+        self.set_language(is_typst(p))
         self.text.document().setModified(False)
         self._modified()
         self.statusBar().showMessage(f"Saved {p}", 3000)

@@ -3,7 +3,7 @@
 
     berlioz-app [BOOK FOLDER]
 
-Text is still written in your own editor, and music in Satie (satie.py). Every
+Pages and music are written in Satie (satie.py), which opens from here. Every
 change made here is saved to book.toml straight away.
 """
 
@@ -187,7 +187,7 @@ class DetailsPanel(QStackedWidget):
         self.p_file = QLabel()
         self.p_file.setTextInteractionFlags(Qt.TextSelectableByMouse)
         buttons = QHBoxLayout()
-        b_open = QPushButton("Open in editor")
+        b_open = QPushButton("Open in Satie")
         b_show = QPushButton("Show in folder")
         b_open.clicked.connect(lambda: self.open_file.emit(self.item.file))
         b_show.clicked.connect(lambda: self.show_file.emit(self.item.file))
@@ -503,7 +503,7 @@ class MainWindow(QMainWindow):
         act("up", "Move up", lambda: self.tree.move_current(-1), "Alt+Up", QStyle.SP_ArrowUp)
         act("down", "Move down", lambda: self.tree.move_current(1), "Alt+Down",
             QStyle.SP_ArrowDown)
-        act("editor", "Choose editor…", self.choose_editor)
+        act("editor", "Choose editor for other files…", self.choose_editor)
         act("quit", "Quit", self.close, "Ctrl+Q")
 
     def _make_ui(self):
@@ -860,7 +860,7 @@ class MainWindow(QMainWindow):
         menu = QMenu(self)
         if row and kind_of(row) == "page":
             item = row.data(0, ITEM_ROLE)
-            menu.addAction("Open in editor", lambda: self.open_in_editor(item.file))
+            menu.addAction("Open in Satie", lambda: self.open_in_editor(item.file))
             menu.addAction("Show in folder", lambda: self.show_in_folder(item.file))
             menu.addSeparator()
         menu.addMenu(self.add_menu)
@@ -1123,7 +1123,7 @@ class MainWindow(QMainWindow):
         if not path.exists():
             QMessageBox.warning(self, "Berlioz", f"{rel} doesn't exist.")
             return
-        if path.suffix.lower() in (".ly", ".ily"):      # music opens in Satie
+        if path.suffix.lower() in (".typ", ".ly", ".ily"):
             subprocess.Popen([sys.executable, str(SATIE), str(path)], cwd=self.book.root,
                              start_new_session=True)
             return
@@ -1155,8 +1155,8 @@ class MainWindow(QMainWindow):
         current = self.settings.value("editor", "")
         cmd, ok = QInputDialog.getText(
             self, "Editor",
-            "Command to open pages with, e.g.  code   kate   gnome-text-editor\n"
-            "(LilyPond files always open in Satie.)\n"
+            "Pages and music open in Satie. Command to open other files with,\n"
+            "such as notes.md, e.g.  code   kate   gnome-text-editor\n"
             "Leave empty to use the system's default app.", text=current)
         if ok:
             self.settings.setValue("editor", cmd.strip())

@@ -265,6 +265,22 @@ def compile_music(root: Path, force: bool = False, progress=None) -> list[MusicR
     return results
 
 
+def engraved(root: Path, ly: Path) -> list[Path] | None:
+    """What build/ holds for a music file, or None if it isn't up to date."""
+    base = root / BUILD / MUSIC_SRC / ly.relative_to(root / MUSIC_SRC).with_suffix("")
+    count = base.parent / (base.name + "-systems.count")
+    try:
+        cache = json.loads((root / BUILD / MUSIC_SRC / "cache.json").read_text())
+        key = _music_key(ly, _shared_includes(root), _version(_tool("lilypond")))
+        if cache.get(str(ly.relative_to(root))) != key:
+            return None
+        systems = [base.parent / f"{base.name}-{i}.pdf"
+                   for i in range(1, int(count.read_text().strip()) + 1)]
+    except (OSError, ValueError):
+        return None
+    return [count, *systems] if all(f.is_file() for f in systems) else None
+
+
 # --------------------------------------------------------------------------
 # The Typst side: generate main.typ from the manifest, then compile it
 # --------------------------------------------------------------------------
@@ -308,6 +324,24 @@ def generate_main(book: Book) -> str:
                 lines += [_tag(p.file), f'#include "/{p.file}"']
         lines.append("")
     return "\n".join(lines)
+
+
+def generate_page(book: Book, page_file: str) -> str:
+    """A main file with just one page of the book, for previews.
+
+    There's no page number, because that depends on the pages before it.
+    """
+    lines = ['#import "/style/style.typ": *', "#show: book"]
+    for it in book.items:
+        files = [p.file for p in it.pages] if it.kind == "chapter" else []
+        if page_file in files:
+            lines += ['#set page(numbering: "1", footer: none)', "#start-main-matter()"]
+            if files[0] == page_file:       # the chapter's title is on this page
+                lines.append(f"#chapter({_typst_str(it.title)})")
+            break
+    else:
+        lines.append("#set page(footer: none)")
+    return "\n".join([*lines, f"#include {_typst_str('/' + page_file)}", ""])
 
 
 @dataclass
