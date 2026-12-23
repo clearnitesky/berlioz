@@ -3,8 +3,8 @@
 
     berlioz-app [BOOK FOLDER]
 
-Your text and music are still written in your own editor. Every change made
-here is saved to book.toml straight away.
+Text is still written in your own editor, and music in Satie (satie.py). Every
+change made here is saved to book.toml straight away.
 """
 
 from __future__ import annotations
@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 import berlioz_core as core
 
+SATIE = Path(__file__).resolve().parent / "satie.py"
 ITEM_ROLE = Qt.UserRole + 1
 THUMB = QSize(42, 59)  # A4 proportions
 
@@ -1122,6 +1123,10 @@ class MainWindow(QMainWindow):
         if not path.exists():
             QMessageBox.warning(self, "Berlioz", f"{rel} doesn't exist.")
             return
+        if path.suffix.lower() in (".ly", ".ily"):      # music opens in Satie
+            subprocess.Popen([sys.executable, str(SATIE), str(path)], cwd=self.book.root,
+                             start_new_session=True)
+            return
         cmd = self.settings.value("editor", "")
         if cmd:
             try:
@@ -1150,7 +1155,8 @@ class MainWindow(QMainWindow):
         current = self.settings.value("editor", "")
         cmd, ok = QInputDialog.getText(
             self, "Editor",
-            "Command to open files with, e.g.  code   kate   gnome-text-editor\n"
+            "Command to open pages with, e.g.  code   kate   gnome-text-editor\n"
+            "(LilyPond files always open in Satie.)\n"
             "Leave empty to use the system's default app.", text=current)
         if ok:
             self.settings.setValue("editor", cmd.strip())
