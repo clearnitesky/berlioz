@@ -197,8 +197,11 @@ def _compile_one(lily: str, root: Path, ly: Path) -> MusicResult:
     stem = rel.relative_to(MUSIC_SRC).with_suffix("")
     out_base = root / BUILD / MUSIC_SRC / stem
     out_base.parent.mkdir(parents=True, exist_ok=True)
-    for old in out_base.parent.glob(out_base.name + "-*"):  # drop stale systems
-        old.unlink()
+    # Drop stale systems, but not those of a longer name such as "scale-2".
+    stale = re.compile(re.escape(out_base.name) + r"-(\d+|systems)\.\w+")
+    for old in out_base.parent.iterdir():
+        if old.is_file() and stale.fullmatch(old.name):
+            old.unlink()
     cmd = [lily, *LILY_FLAGS, "-I", str(root / STYLE_DIR), "-I", str(ly.parent),
            "-o", str(out_base), str(ly)]
     run = subprocess.run(cmd, cwd=root, capture_output=True, text=True)
