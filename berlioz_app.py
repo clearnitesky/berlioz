@@ -164,7 +164,6 @@ class DetailsPanel(QStackedWidget):
     """Shows a form for the selected page, chapter or contents page."""
     changed = Signal()                 # something was edited: save
     open_file = Signal(str)            # path within the book
-    show_file = Signal(str)
     new_exercise = Signal()
     add_page_here = Signal()
 
@@ -184,31 +183,26 @@ class DetailsPanel(QStackedWidget):
         f = QFormLayout(self.page_form)
         self.p_title = QLineEdit()
         self.p_status = status_combo()
-        self.p_file = QLabel()
-        self.p_file.setTextInteractionFlags(Qt.TextSelectableByMouse)
-        buttons = QHBoxLayout()
-        b_open = QPushButton("Open in Satie")
-        b_show = QPushButton("Show in folder")
-        b_open.clicked.connect(lambda: self.open_file.emit(self.item.file))
-        b_show.clicked.connect(lambda: self.show_file.emit(self.item.file))
-        buttons.addWidget(b_open)
-        buttons.addWidget(b_show)
-        buttons.addStretch()
-        self.p_music = QListWidget()
-        self.p_music.setMaximumHeight(130)
-        self.p_music.setToolTip("Double-click to open the LilyPond file")
-        self.p_music.itemDoubleClicked.connect(lambda it: self.open_file.emit(it.text()))
+        # The page's text and its music, all opened the same way
+        self.p_files = QListWidget()
+        self.p_files.setMaximumHeight(130)
+        self.p_files.itemActivated.connect(lambda _: self._open_selected())
+        self.b_open = QPushButton("Open in Satie")
+        self.b_open.setToolTip("Open the selected file (or double-click it)")
+        self.b_open.clicked.connect(self._open_selected)
         b_ex = QPushButton("New exercise…")
         b_ex.setToolTip("Make a new LilyPond file and add it to the end of this page")
         b_ex.clicked.connect(self.new_exercise)
+        buttons = QHBoxLayout()
+        buttons.addWidget(self.b_open)
+        buttons.addWidget(b_ex)
+        buttons.addStretch()
         self.p_notes = QPlainTextEdit()
         self.p_notes.setPlaceholderText("Notes to yourself about this page")
         f.addRow("Title", self.p_title)
         f.addRow("Status", self.p_status)
-        f.addRow("File", self.p_file)
+        f.addRow("Files", self.p_files)
         f.addRow("", buttons)
-        f.addRow("Music", self.p_music)
-        f.addRow("", b_ex)
         f.addRow("Notes", self.p_notes)
         self.addWidget(self.page_form)
 
@@ -257,9 +251,8 @@ class DetailsPanel(QStackedWidget):
             self.p_title.setText(item.title)
             self.p_title.setPlaceholderText(Path(item.file).stem)
             set_combo_status(self.p_status, item.status)
-            exists = (root / item.file).is_file()
-            self.p_file.setText(item.file + ("" if exists else "   (missing!)"))
-            self.refresh_music()
+            self.p_files.clear()        # so the new page's text is selected
+            self.refresh_files()
             self.p_notes.setPlainText(item.notes)
             self.setCurrentWidget(self.page_form)
         elif item.kind == "chapter":
@@ -273,14 +266,30 @@ class DetailsPanel(QStackedWidget):
             self.setCurrentWidget(self.contents_form)
         self._loading = False
 
-    def refresh_music(self):
-        self.p_music.clear()
-        for ly in core.music_on_page(self.root, self.item.file):
-            it = QListWidgetItem(ly)
-            if not (self.root / ly).is_file():
+    def refresh_files(self):
+        """List the page's text, then its music, keeping the selected file."""
+        current = self.p_files.currentItem()
+        selected = current.data(Qt.UserRole) if current else self.item.file
+        self.p_files.clear()
+        files = [("Text", self.item.file)]
+        files += [("Music", ly) for ly in core.music_on_page(self.root, self.item.file)]
+        for kind, rel in files:
+            it = QListWidgetItem(f"{kind}:  {Path(rel).name}")
+            it.setData(Qt.UserRole, rel)
+            it.setToolTip(rel)
+            if not (self.root / rel).is_file():
+                it.setText(it.text() + "   (missing!)")
                 it.setForeground(QBrush(QColor("#c03030")))
-                it.setToolTip("This file doesn't exist yet")
-            self.p_music.addItem(it)
+            self.p_files.addItem(it)
+            if rel == selected:
+                self.p_files.setCurrentItem(it)
+        if self.p_files.currentItem() is None:
+            self.p_files.setCurrentRow(0)
+
+    def _open_selected(self):
+        it = self.p_files.currentItem()
+        if it is not None:
+            self.open_file.emit(it.data(Qt.UserRole))
 
     def _edited(self, *_):
         if self._loading or self.item is None:
@@ -565,7 +574,6 @@ class MainWindow(QMainWindow):
         self.details = DetailsPanel()
         self.details.changed.connect(self._details_changed)
         self.details.open_file.connect(self.open_in_editor)
-        self.details.show_file.connect(self.show_in_folder)
         self.details.new_exercise.connect(self.new_exercise)
         self.details.add_page_here.connect(self.add_page)
 
@@ -971,7 +979,7 @@ class MainWindow(QMainWindow):
         except OSError as e:
             QMessageBox.warning(self, "Berlioz", f"Couldn't make the exercise: {e}")
             return
-        self.details.refresh_music()
+        self.details.refresh_files()
         self.open_in_editor(ly)
         self.statusBar().showMessage(
             f"Made {ly} and added it to the end of {item.file}.", 8000)
@@ -1237,7 +1245,7 @@ class MainWindow(QMainWindow):
             # Back from the editor: show what changed, and refresh music lists.
             self.refresh_where()
             if self.details.item is not None and self.details.item.kind == "page":
-                self.details.refresh_music()
+                self.details.refresh_files()
 
     def closeEvent(self, e):
         self.save_now()

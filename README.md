@@ -11,9 +11,10 @@ it; Berlioz keeps the plan, engraves the music and makes the PDF.
 - **Left:** the book's outline with page thumbnails. Drag to reorder (or
   Alt+↑/↓); pages can go into chapters, chapters stay at the top level.
   Double-click a page to open it in Satie.
-- **Middle:** title, status and notes for the selected page or chapter, the
-  music it uses, and **New exercise…**, which makes a LilyPond file and adds
-  it to the end of the page.
+- **Middle:** title, status and notes for the selected page or chapter. For a
+  page, *Files* lists its text and the music it uses: double-click one to open
+  it in Satie. **New exercise…** makes a LilyPond file and adds it to the end
+  of the page.
 - **Right:** *Pages* (the last build, scrolled to the selected item),
   *Where was I?* (notes, changes since the last build, problems, what isn't
   done), *Checklist*, and *Build log*.
