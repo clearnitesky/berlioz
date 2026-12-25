@@ -128,8 +128,11 @@ def load_book(root: Path) -> Book:
 # Music: compile each .ly file into one PDF (and PNG preview) per system
 # --------------------------------------------------------------------------
 
+# One output file per system, and a list of the systems that end with \pageBreak.
+LILY_SETTINGS = Path(__file__).resolve().parent / "berlioz-music.ly"
+
 LILY_FLAGS = [
-    "-dinclude-settings=lilypond-book-preamble.ly",  # output one file per system
+    f"-dinclude-settings={LILY_SETTINGS}",
     "-dbackend=eps", "-daux-files",
     "-dinclude-eps-fonts", "-dgs-load-fonts",
     "-dseparate-page-formats=pdf,png", "-dresolution=150",
@@ -167,7 +170,7 @@ def _music_key(ly: Path, shared: list[Path], lily_version: str) -> str:
     h = hashlib.sha256()
     h.update(lily_version.encode())
     h.update(" ".join(LILY_FLAGS).encode())
-    for f in [ly, *shared]:
+    for f in [LILY_SETTINGS, ly, *shared]:
         h.update(f.name.encode())
         h.update(f.read_bytes())
     return h.hexdigest()
@@ -269,6 +272,7 @@ def engraved(root: Path, ly: Path) -> list[Path] | None:
     """What build/ holds for a music file, or None if it isn't up to date."""
     base = root / BUILD / MUSIC_SRC / ly.relative_to(root / MUSIC_SRC).with_suffix("")
     count = base.parent / (base.name + "-systems.count")
+    breaks = count.with_suffix(".breaks")
     try:
         cache = json.loads((root / BUILD / MUSIC_SRC / "cache.json").read_text())
         key = _music_key(ly, _shared_includes(root), _version(_tool("lilypond")))
@@ -278,7 +282,8 @@ def engraved(root: Path, ly: Path) -> list[Path] | None:
                    for i in range(1, int(count.read_text().strip()) + 1)]
     except (OSError, ValueError):
         return None
-    return [count, *systems] if all(f.is_file() for f in systems) else None
+    files = [count, breaks, *systems]
+    return files if all(f.is_file() for f in files) else None
 
 
 # --------------------------------------------------------------------------

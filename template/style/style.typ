@@ -82,12 +82,15 @@
 // ---- Things to use on your pages ------------------------------------------
 
 // Music made with LilyPond, from music/<name>.ly. Each line of music is a
-// separate image, so long pieces can carry on onto the next page.
+// separate image, so long pieces can carry on onto the next page. A \pageBreak
+// in the music starts a new page.
 #let music(name, gap: 3mm) = {
   let base = "/build/music/" + name
   let count = int(read(base + "-systems.count").trim())
+  let breaks = read(base + "-systems.breaks").split()
   for i in range(1, count + 1) {
     block(above: gap, below: gap, breakable: false, image(base + "-" + str(i) + ".pdf"))
+    if str(i) in breaks { pagebreak(weak: true) }
   }
 }
 

@@ -74,6 +74,9 @@ build/             everything Berlioz makes (safe to delete)
   `#exercise("Title", "long-tones/ex1")[instructions]` adds a numbered title
   and instructions. Each line of music is a separate image, so long exercises
   can carry on onto the next page.
+- **Page breaks:** `\pageBreak` in the music starts a new page after that line.
+  Between exercises, use `#pagebreak()` in the page's text. A book made before
+  this worked needs the current `#music` from `template/style/style.typ`.
 - **Tips:** `#tip[…]` or `#tip(title: "Breathing")[…]`.
 - **Same look in a new book:** copy `style/` across.
 - `text-width` in `style.typ` and `line-width` in `house.ily` must match.
